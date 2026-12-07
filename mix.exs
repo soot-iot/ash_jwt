@@ -2,13 +2,13 @@ defmodule AshJwt.MixProject do
   use Mix.Project
 
   @version "0.1.0"
-  @source_url "https://github.com/lawik/ash_jwt"
+  @source_url "https://github.com/soot-iot/ash_jwt"
 
   def project do
     [
       app: :ash_jwt,
       version: @version,
-      elixir: "~> 1.16",
+      elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       consolidate_protocols: Mix.env() == :prod,
@@ -27,7 +27,7 @@ defmodule AshJwt.MixProject do
       ],
       usage_rules: [
         file: "AGENTS.md",
-        usage_rules: [:ash, :usage_rules]
+        usage_rules: [:usage_rules]
       ]
     ]
   end
@@ -73,22 +73,21 @@ defmodule AshJwt.MixProject do
 
   defp deps do
     [
-      {:ash, "~> 3.24"},
-      {:joken, "~> 2.6"},
+      {:joken, "~> 2.8"},
       {:jose, "~> 1.11"},
-      {:plug, "~> 1.19"},
+      {:plug, "~> 1.20"},
       {:jason, "~> 1.4"},
 
       # Test
-      {:x509, "~> 0.8", only: :test},
+      {:x509, "~> 0.9", only: :test},
 
       # Dev / test
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:ex_doc, "~> 0.34", only: [:dev], runtime: false},
+      {:ex_doc, "~> 0.40", only: [:dev], runtime: false},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
-      {:sobelow, "~> 0.13", only: [:dev, :test], runtime: false},
-      {:usage_rules, "~> 1.2", only: [:dev], runtime: false}
+      {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
+      {:usage_rules, "~> 1.3", only: [:dev], runtime: false}
     ]
   end
 end

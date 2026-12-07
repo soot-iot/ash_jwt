@@ -57,10 +57,17 @@ token outside the plug pipeline.
 - a unary predicate (`&is_binary/1`), called with `nil` when the claim
   is absent.
 
-`leeway:` in the same list sets the clock-skew tolerance for `exp` /
-`nbf` in seconds (default 30). `exp` and `nbf` are checked when
-present; a token without `exp` is accepted, so add
-`exp: &is_number/1` if the issuer must set one.
+Two keys in the same list are options rather than claim names:
+
+- `leeway:` sets the clock-skew tolerance for `exp` / `nbf` in seconds
+  (default 30).
+- `require_exp:` (default `true`) rejects a token that has no `exp`
+  claim, because such a token never expires. Set `require_exp: false`
+  only for an issuer that deliberately mints non-expiring tokens; an
+  `exp` that is present is still enforced.
+
+`nbf` is checked when present. A JSON `null` claim value is treated as
+an absent claim.
 
 ## Failure modes
 
@@ -70,7 +77,7 @@ present; a token without `exp` is accepted, so add
 | 401    | `bad_signature`    | signature doesn't verify, or token is malformed   |
 | 401    | `expired`          | `exp` is in the past                              |
 | 401    | `not_yet_valid`    | `nbf` is in the future                            |
-| 403    | `claim_mismatch`   | a claim in `validate` didn't match, or `exp` / `nbf` is not a number (claim name in body) |
+| 403    | `claim_mismatch`   | a claim in `validate` didn't match, `exp` is missing, or `exp` / `nbf` is not a number (claim name in body) |
 
 `:on_failure` controls what happens:
 

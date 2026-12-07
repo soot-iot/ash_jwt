@@ -8,7 +8,8 @@ defmodule AshJwt.Verifier do
   or PEM string for the **public** key.
 
   `verify/3` decodes a token, verifies the signature, and validates
-  every claim in `validate`. Returns `{:ok, claims}` or
+  every claim in `validate`. JSON `null` claim values are returned as
+  `nil`. Returns `{:ok, claims}` or
   `{:error, reason}`. `reason` is one of:
 
     * `:bad_signature` — signature did not verify, or the token is
@@ -16,7 +17,9 @@ defmodule AshJwt.Verifier do
       `:signature_error` reason at the wire layer).
     * `:expired` — `exp` is in the past.
     * `:not_yet_valid` — `nbf` is in the future.
-    * `{:claim_mismatch, name}` — a configured claim didn't match.
+    * `{:claim_mismatch, name}` — a configured claim didn't match, `exp`
+      is absent (unless `require_exp: false`), or `exp` / `nbf` is not
+      a number.
   """
 
   @type validate :: keyword() | map()
@@ -76,6 +79,10 @@ defmodule AshJwt.Verifier do
 
     * `:leeway` — clock skew tolerance, in seconds, applied to `exp`
       and `nbf` checks. Default `30`. Set to `0` for strict checking.
+    * `:require_exp` — whether a token must carry an `exp` claim.
+      Default `true`: a token without `exp` never expires, so it is
+      rejected with `{:claim_mismatch, :exp}`. Set to `false` only for
+      an issuer that deliberately mints non-expiring tokens.
     * any other key — treated as a claim name to validate, with the
       expected value. The expected may be:
 
@@ -87,41 +94,53 @@ defmodule AshJwt.Verifier do
       * a list — claim must be one of these; a list-valued claim
         matches when any of its members is in the list
 
-  `exp` and `nbf` are checked automatically when present; you don't
-  need to put them in `validate`. A token without `exp` is accepted,
-  so require it with `exp: &is_number/1` if your issuer must set one.
-  A present but non-numeric `exp` / `nbf` is a `{:claim_mismatch, _}`.
+  `exp` is required and checked automatically, and `nbf` is checked
+  when present; you don't need to put them in `validate`. A present
+  but non-numeric `exp` / `nbf` is a `{:claim_mismatch, _}`.
+
+  `:leeway` and `:require_exp` are options, not claim names, so claims
+  called `leeway` or `require_exp` cannot be validated through this
+  list; check them on the returned claims instead.
   """
   @default_leeway_seconds 30
 
   @spec verify(String.t(), Joken.Signer.t(), validate()) :: verify_result()
   def verify(token, %Joken.Signer{} = signer, opts \\ []) do
-    {leeway, validate} = pop_leeway(opts)
+    {leeway, opts} = pop_option(opts, :leeway, @default_leeway_seconds)
+    {require_exp?, validate} = pop_option(opts, :require_exp, true)
 
     with {:ok, claims} <- decode_and_verify(token, signer),
-         :ok <- check_exp(claims, leeway),
+         :ok <- check_exp(claims, leeway, require_exp?),
          :ok <- check_nbf(claims, leeway),
          :ok <- check_validate(claims, validate) do
       {:ok, claims}
     end
   end
 
-  defp pop_leeway(opts) when is_list(opts),
-    do: Keyword.pop(opts, :leeway, @default_leeway_seconds)
-
-  defp pop_leeway(opts) when is_map(opts) do
-    {Map.get(opts, :leeway, @default_leeway_seconds), Map.delete(opts, :leeway)}
-  end
+  defp pop_option(opts, key, default) when is_list(opts), do: Keyword.pop(opts, key, default)
+  defp pop_option(opts, key, default) when is_map(opts), do: Map.pop(opts, key, default)
 
   defp decode_and_verify(token, signer) do
     case Joken.verify(token, signer) do
       {:ok, claims} ->
-        {:ok, claims}
+        {:ok, normalize_null(claims)}
 
       {:error, reason} ->
         {:error, classify(reason)}
     end
   end
+
+  # Depending on the JSON backend JOSE picked, a JSON `null` arrives as
+  # the atom `:null` rather than `nil`. Left alone it is truthy, so a
+  # `"tenant_id": null` claim would pass for a tenant and a `nil`
+  # expectation would not see the claim as absent.
+  defp normalize_null(:null), do: nil
+  defp normalize_null(list) when is_list(list), do: Enum.map(list, &normalize_null/1)
+
+  defp normalize_null(map) when is_map(map),
+    do: Map.new(map, fn {key, value} -> {key, normalize_null(value)} end)
+
+  defp normalize_null(other), do: other
 
   defp classify(:signature_error), do: :bad_signature
   defp classify(:invalid_signature), do: :bad_signature
@@ -131,12 +150,17 @@ defmodule AshJwt.Verifier do
   # `exp` / `nbf` are NumericDates (RFC 7519 §2): integers or floats. A
   # present but non-numeric value is rejected rather than skipped, so a
   # malformed `exp` can never yield a token that does not expire.
-  defp check_exp(%{"exp" => exp}, leeway) when is_number(exp) do
+  defp check_exp(%{"exp" => exp}, leeway, _) when is_number(exp) do
     if exp + leeway < System.system_time(:second), do: {:error, :expired}, else: :ok
   end
 
-  defp check_exp(%{"exp" => exp}, _) when not is_nil(exp), do: {:error, {:claim_mismatch, :exp}}
-  defp check_exp(_, _), do: :ok
+  defp check_exp(%{"exp" => exp}, _, _) when not is_nil(exp),
+    do: {:error, {:claim_mismatch, :exp}}
+
+  # No `exp` (or a JSON null): such a token never expires, so it is only
+  # accepted when the operator opted out of the requirement.
+  defp check_exp(_, _, false), do: :ok
+  defp check_exp(_, _, _), do: {:error, {:claim_mismatch, :exp}}
 
   defp check_nbf(%{"nbf" => nbf}, leeway) when is_number(nbf) do
     if nbf - leeway > System.system_time(:second), do: {:error, :not_yet_valid}, else: :ok

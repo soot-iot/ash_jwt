@@ -17,7 +17,9 @@ defmodule AshJwt.Plug do
     * `:signer` — required. A `Joken.Signer` (build with
       `AshJwt.Verifier.signer/2`).
     * `:validate` — keyword list of claim → expected; see
-      `AshJwt.Verifier.verify/3` for the matcher rules.
+      `AshJwt.Verifier.verify/3` for the matcher rules. Also carries
+      `leeway:` (seconds, default 30) and `require_exp:` (default
+      `true`; a token without `exp` is rejected).
     * `:assign_as` — atom under `conn.assigns`. Defaults to `:actor`.
       Set to `:ash_pki_actor` to write into the assign an `ash_pki`
       mTLS pipeline uses; the struct is still an `AshJwt.Actor`.
@@ -36,7 +38,8 @@ defmodule AshJwt.Plug do
       or the token is structurally malformed.
     * `401` with `error: "expired"` / `"not_yet_valid"` for time-claim issues.
     * `403` with `error: "claim_mismatch"` and `claim:` field when a
-      configured claim didn't match, or `exp` / `nbf` is not a number.
+      configured claim didn't match, `exp` is missing, or `exp` /
+      `nbf` is not a number.
   """
 
   @behaviour Plug

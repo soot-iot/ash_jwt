@@ -141,6 +141,24 @@ defmodule AshJwt.PlugTest do
       assert Jason.decode!(conn.resp_body)["error"] == "not_yet_valid"
     end
 
+    test "token without exp → 403 claim_mismatch on exp", %{signer: signer} do
+      {:ok, token, _} = Joken.encode_and_sign(%{"sub" => "d1"}, signer)
+
+      conn = request(token, signer: signer)
+      assert conn.halted
+      assert conn.status == 403
+      assert Jason.decode!(conn.resp_body) == %{"error" => "claim_mismatch", "claim" => "exp"}
+      assert conn.assigns[:actor] == nil
+    end
+
+    test "token without exp is accepted when the operator opts out", %{signer: signer} do
+      {:ok, token, _} = Joken.encode_and_sign(%{"sub" => "d1"}, signer)
+
+      conn = request(token, signer: signer, validate: [require_exp: false])
+      refute conn.halted
+      assert %Actor{subject: "d1", expires_at: nil} = conn.assigns[:actor]
+    end
+
     test "claim mismatch → 403 claim_mismatch with the offending claim", %{signer: signer} do
       token = Helpers.issue(%{"sub" => "d1", "iss" => "wrong"}, signer)
 

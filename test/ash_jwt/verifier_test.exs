@@ -77,6 +77,21 @@ defmodule AshJwt.VerifierTest do
       assert {:error, {:claim_mismatch, :nbf}} = Verifier.verify(bad_nbf, signer)
     end
 
+    test "JSON null claims come back as nil, at any depth", %{signer: signer} do
+      token =
+        Helpers.issue(
+          %{"sub" => "d1", "tenant_id" => nil, "ctx" => %{"a" => nil, "b" => [nil, 1]}},
+          signer
+        )
+
+      assert {:ok, claims} = Verifier.verify(token, signer, tenant_id: nil)
+      assert claims["tenant_id"] == nil
+      assert claims["ctx"] == %{"a" => nil, "b" => [nil, 1]}
+
+      assert {:error, {:claim_mismatch, :tenant_id}} =
+               Verifier.verify(token, signer, tenant_id: &is_binary/1)
+    end
+
     test "nil expectation matches only when the claim is absent", %{signer: signer} do
       absent = Helpers.issue(%{"sub" => "d1"}, signer)
       assert {:ok, _} = Verifier.verify(absent, signer, tenant_id: nil)
@@ -117,6 +132,45 @@ defmodule AshJwt.VerifierTest do
         |> elem(1)
 
       assert {:error, :not_yet_valid} = Verifier.verify(token, signer)
+    end
+
+    test "a token without exp is rejected by default", %{signer: signer} do
+      {:ok, token, _} = Joken.encode_and_sign(%{"sub" => "d1"}, signer)
+
+      assert {:error, {:claim_mismatch, :exp}} = Verifier.verify(token, signer)
+      assert {:error, {:claim_mismatch, :exp}} = Verifier.verify(token, signer, %{})
+      assert {:error, {:claim_mismatch, :exp}} = Verifier.verify(token, signer, require_exp: true)
+    end
+
+    test "a null exp is treated as absent", %{signer: signer} do
+      {:ok, token, _} = Joken.encode_and_sign(%{"sub" => "d1", "exp" => nil}, signer)
+
+      assert {:error, {:claim_mismatch, :exp}} = Verifier.verify(token, signer)
+      assert {:ok, _} = Verifier.verify(token, signer, require_exp: false)
+    end
+
+    test "require_exp: false accepts a token without exp (keyword and map)", %{signer: signer} do
+      {:ok, token, _} = Joken.encode_and_sign(%{"sub" => "d1"}, signer)
+
+      assert {:ok, %{"sub" => "d1"}} = Verifier.verify(token, signer, require_exp: false)
+      assert {:ok, %{"sub" => "d1"}} = Verifier.verify(token, signer, %{require_exp: false})
+    end
+
+    test "require_exp: false still enforces an exp that is present", %{signer: signer} do
+      expired =
+        Helpers.issue(%{"sub" => "d1", "exp" => System.system_time(:second) - 600}, signer)
+
+      assert {:error, :expired} = Verifier.verify(expired, signer, require_exp: false)
+
+      bad = Helpers.issue(%{"sub" => "d1", "exp" => "never"}, signer)
+      assert {:error, {:claim_mismatch, :exp}} = Verifier.verify(bad, signer, require_exp: false)
+    end
+
+    test "leeway given in a map is honoured", %{signer: signer} do
+      token = Helpers.issue(%{"sub" => "d1", "exp" => System.system_time(:second) - 5}, signer)
+
+      assert {:ok, _} = Verifier.verify(token, signer, %{})
+      assert {:error, :expired} = Verifier.verify(token, signer, %{leeway: 0})
     end
 
     test "expired within default leeway (30s) is still accepted", %{signer: signer} do

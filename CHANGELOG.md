@@ -7,6 +7,14 @@ the project adheres to semantic versioning.
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** `AshJwt.Verifier.verify/3` (and so `AshJwt.Plug`)
+  rejects a token without an `exp` claim with
+  `{:claim_mismatch, :exp}` (403). Opt out with `require_exp: false`
+  in the validate list.
+- `AshJwt.Verifier.verify/3`: JSON `null` claim values are returned as
+  `nil`. They used to surface as the atom `:null`, which is truthy: a
+  `"tenant_id": null` claim produced an actor with tenant `:null` and
+  a `nil` ("must be absent") expectation did not match it.
 - Toolchain: Elixir 1.20.5 / OTP 29.1.3 (`.tool-versions` and CI);
   `mix.exs` requires `elixir ~> 1.18`.
 - Dependencies raised to `joken ~> 2.8`, `plug ~> 1.20`, `x509 ~> 0.9`,

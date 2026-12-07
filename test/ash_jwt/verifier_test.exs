@@ -297,6 +297,68 @@ defmodule AshJwt.VerifierTest do
     end
   end
 
+  describe "signer/2 covers every documented algorithm" do
+    test "HS256 / HS384 / HS512" do
+      for alg <- [:hs256, :hs384, :hs512] do
+        signer = Verifier.signer(alg, "shared-secret-of-sufficient-length-for-any-hmac-variant-x")
+        token = Helpers.issue(%{"sub" => "d1"}, signer)
+
+        assert {:ok, %{"sub" => "d1"}} = Verifier.verify(token, signer)
+        assert Joken.peek_header(token) |> elem(1) |> Map.fetch!("alg") == alg_name(alg)
+      end
+    end
+
+    test "RS* and PS* with an RSA public key" do
+      private = X509.PrivateKey.new_rsa(2048)
+      private_pem = X509.PrivateKey.to_pem(private)
+      public_pem = private |> X509.PublicKey.derive() |> X509.PublicKey.to_pem()
+
+      for alg <- [:rs256, :rs384, :rs512, :ps256, :ps384, :ps512] do
+        token = Helpers.issue(%{"sub" => "d1"}, signer_for_jwk(alg, private_pem))
+
+        assert {:ok, %{"sub" => "d1"}} = Verifier.verify(token, Verifier.signer(alg, public_pem))
+        assert Joken.peek_header(token) |> elem(1) |> Map.fetch!("alg") == alg_name(alg)
+      end
+    end
+
+    test "ES256 / ES384 / ES512 with the matching curve" do
+      for {alg, curve} <- [es256: :secp256r1, es384: :secp384r1, es512: :secp521r1] do
+        private = X509.PrivateKey.new_ec(curve)
+        public_pem = private |> X509.PublicKey.derive() |> X509.PublicKey.to_pem()
+
+        token =
+          Helpers.issue(%{"sub" => "d1"}, signer_for_jwk(alg, X509.PrivateKey.to_pem(private)))
+
+        assert {:ok, %{"sub" => "d1"}} = Verifier.verify(token, Verifier.signer(alg, public_pem))
+      end
+    end
+
+    test "a token signed with a different algorithm than the signer's is rejected" do
+      private = X509.PrivateKey.new_rsa(2048)
+      private_pem = X509.PrivateKey.to_pem(private)
+      public_pem = private |> X509.PublicKey.derive() |> X509.PublicKey.to_pem()
+
+      rs_token = Helpers.issue(%{"sub" => "d1"}, signer_for_jwk(:rs256, private_pem))
+
+      assert {:error, :bad_signature} =
+               Verifier.verify(rs_token, Verifier.signer(:ps256, public_pem))
+
+      # Key-confusion: an HS256 token keyed with the public PEM must not
+      # pass a verifier configured for RS256.
+      forged = Helpers.issue(%{"sub" => "d1"}, Verifier.signer(:hs256, public_pem))
+
+      assert {:error, :bad_signature} =
+               Verifier.verify(forged, Verifier.signer(:rs256, public_pem))
+    end
+
+    test "an unknown algorithm is not accepted" do
+      alg = String.to_atom("none")
+      assert_raise FunctionClauseError, fn -> Verifier.signer(alg, "secret") end
+    end
+  end
+
+  defp alg_name(alg), do: alg |> Atom.to_string() |> String.upcase()
+
   defp signer_for_jwk(alg, private_pem) do
     Joken.Signer.create(alg |> Atom.to_string() |> String.upcase(), %{"pem" => private_pem})
   end

@@ -19,11 +19,12 @@ defmodule AshJwt.Plug do
     * `:validate` — keyword list of claim → expected; see
       `AshJwt.Verifier.verify/3` for the matcher rules.
     * `:assign_as` — atom under `conn.assigns`. Defaults to `:actor`.
-      Set to `:ash_pki_actor` to drop into a pipeline that already
-      assumes an mTLS plug's actor assign.
+      Set to `:ash_pki_actor` to write into the assign an `ash_pki`
+      mTLS pipeline uses; the struct is still an `AshJwt.Actor`.
     * `:on_failure` — `:halt_with_401` (default), `:assign_only`, or
       `{:halt_with, fn conn, reason -> conn end}`.
-    * `:scheme` — auth header scheme. Defaults to `"Bearer"`.
+    * `:scheme` — auth header scheme, matched case-insensitively.
+      Defaults to `"Bearer"`.
 
   ## Failure modes
 
@@ -35,7 +36,7 @@ defmodule AshJwt.Plug do
       or the token is structurally malformed.
     * `401` with `error: "expired"` / `"not_yet_valid"` for time-claim issues.
     * `403` with `error: "claim_mismatch"` and `claim:` field when a
-      configured claim didn't match.
+      configured claim didn't match, or `exp` / `nbf` is not a number.
   """
 
   @behaviour Plug
@@ -87,8 +88,11 @@ defmodule AshJwt.Plug do
   end
 
   defp parse_header(header, scheme) do
-    case String.split(header, " ", parts: 2) do
-      [^scheme, token] when is_binary(token) and token != "" -> {:ok, token}
+    # Auth scheme names are case-insensitive (RFC 9110 §11.1).
+    with [given, token] when token != "" <- String.split(header, " ", parts: 2),
+         true <- String.downcase(given) == String.downcase(scheme) do
+      {:ok, token}
+    else
       _ -> {:error, :missing_token}
     end
   end

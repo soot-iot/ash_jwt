@@ -79,12 +79,18 @@ defmodule AshJwt.Verifier do
     * any other key — treated as a claim name to validate, with the
       expected value. The expected may be:
 
-      * a literal value — equality
+      * a literal value — equality; when the claim itself is a list
+        (a multi-valued `aud`), the literal must be one of its members
+      * `nil` — the claim must be absent
       * a function `(value -> boolean)` — runs against the claim
-      * a list — claim must be one of these
+        (`nil` when the claim is absent)
+      * a list — claim must be one of these; a list-valued claim
+        matches when any of its members is in the list
 
-  Built-in `exp` and `nbf` are checked automatically; you don't need
-  to put them in the options map.
+  `exp` and `nbf` are checked automatically when present; you don't
+  need to put them in `validate`. A token without `exp` is accepted,
+  so require it with `exp: &is_number/1` if your issuer must set one.
+  A present but non-numeric `exp` / `nbf` is a `{:claim_mismatch, _}`.
   """
   @default_leeway_seconds 30
 
@@ -122,16 +128,21 @@ defmodule AshJwt.Verifier do
   defp classify(:token_malformed), do: :bad_signature
   defp classify(other), do: {:joken_error, other}
 
-  defp check_exp(%{"exp" => exp}, leeway) when is_integer(exp) do
+  # `exp` / `nbf` are NumericDates (RFC 7519 §2): integers or floats. A
+  # present but non-numeric value is rejected rather than skipped, so a
+  # malformed `exp` can never yield a token that does not expire.
+  defp check_exp(%{"exp" => exp}, leeway) when is_number(exp) do
     if exp + leeway < System.system_time(:second), do: {:error, :expired}, else: :ok
   end
 
+  defp check_exp(%{"exp" => exp}, _) when not is_nil(exp), do: {:error, {:claim_mismatch, :exp}}
   defp check_exp(_, _), do: :ok
 
-  defp check_nbf(%{"nbf" => nbf}, leeway) when is_integer(nbf) do
+  defp check_nbf(%{"nbf" => nbf}, leeway) when is_number(nbf) do
     if nbf - leeway > System.system_time(:second), do: {:error, :not_yet_valid}, else: :ok
   end
 
+  defp check_nbf(%{"nbf" => nbf}, _) when not is_nil(nbf), do: {:error, {:claim_mismatch, :nbf}}
   defp check_nbf(_, _), do: :ok
 
   defp check_validate(claims, validate) do
@@ -154,5 +165,6 @@ defmodule AshJwt.Verifier do
     do: Enum.any?(value, &(&1 in list))
 
   defp matches?(value, list) when is_list(list), do: value in list
+  defp matches?(value, expected) when is_list(value), do: expected in value
   defp matches?(value, expected), do: value == expected
 end

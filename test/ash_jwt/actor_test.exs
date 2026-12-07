@@ -40,6 +40,16 @@ defmodule AshJwt.ActorTest do
     assert is_nil(actor.expires_at)
   end
 
+  test "float exp is truncated to whole seconds" do
+    actor = Actor.from_claims(%{"sub" => "d1", "exp" => 1_900_000_000.75}, "tok")
+    assert actor.expires_at == DateTime.from_unix!(1_900_000_000)
+  end
+
+  test "out-of-range exp leaves expires_at nil" do
+    actor = Actor.from_claims(%{"sub" => "d1", "exp" => 10 ** 20}, "tok")
+    assert is_nil(actor.expires_at)
+  end
+
   test "missing exp leaves expires_at nil" do
     actor = Actor.from_claims(%{"sub" => "d1"}, "tok")
     assert is_nil(actor.expires_at)

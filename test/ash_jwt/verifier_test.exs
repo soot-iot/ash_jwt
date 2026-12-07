@@ -47,6 +47,36 @@ defmodule AshJwt.VerifierTest do
                Verifier.verify(token, signer, aud: ["other"])
     end
 
+    test "literal expectation matches a member of a list-valued claim", %{signer: signer} do
+      token = Helpers.issue(%{"sub" => "d1", "aud" => ["soot-devices", "internal"]}, signer)
+
+      assert {:ok, _} = Verifier.verify(token, signer, aud: "soot-devices")
+
+      assert {:error, {:claim_mismatch, :aud}} =
+               Verifier.verify(token, signer, aud: "other")
+    end
+
+    test "float exp / nbf are honoured as NumericDates", %{signer: signer} do
+      now = System.system_time(:second)
+
+      expired = Helpers.issue(%{"sub" => "d1", "exp" => now - 3600.5}, signer)
+      assert {:error, :expired} = Verifier.verify(expired, signer)
+
+      early = Helpers.issue(%{"sub" => "d1", "nbf" => now + 3600.5}, signer)
+      assert {:error, :not_yet_valid} = Verifier.verify(early, signer)
+
+      fine = Helpers.issue(%{"sub" => "d1", "exp" => now + 600.5, "nbf" => now - 1.5}, signer)
+      assert {:ok, _} = Verifier.verify(fine, signer)
+    end
+
+    test "non-numeric exp / nbf are rejected instead of skipped", %{signer: signer} do
+      bad_exp = Helpers.issue(%{"sub" => "d1", "exp" => "never"}, signer)
+      assert {:error, {:claim_mismatch, :exp}} = Verifier.verify(bad_exp, signer)
+
+      bad_nbf = Helpers.issue(%{"sub" => "d1", "nbf" => "whenever"}, signer)
+      assert {:error, {:claim_mismatch, :nbf}} = Verifier.verify(bad_nbf, signer)
+    end
+
     test "nil expectation matches only when the claim is absent", %{signer: signer} do
       absent = Helpers.issue(%{"sub" => "d1"}, signer)
       assert {:ok, _} = Verifier.verify(absent, signer, tenant_id: nil)

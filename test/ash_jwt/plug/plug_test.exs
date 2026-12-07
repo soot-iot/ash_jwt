@@ -57,6 +57,18 @@ defmodule AshJwt.PlugTest do
       assert actor.tenant_id == "acme"
     end
 
+    test "auth scheme is matched case-insensitively", %{signer: signer} do
+      token = Helpers.issue(%{"sub" => "d1"}, signer)
+
+      conn =
+        conn(:get, "/protected")
+        |> put_req_header("authorization", "bearer " <> token)
+        |> JwtPlug.call(JwtPlug.init(signer: signer))
+
+      refute conn.halted
+      assert %Actor{subject: "d1"} = conn.assigns[:actor]
+    end
+
     test "assign_as routes to a different conn key", %{signer: signer} do
       token = Helpers.issue(%{"sub" => "d1"}, signer)
       conn = request(token, signer: signer, assign_as: :ash_pki_actor)

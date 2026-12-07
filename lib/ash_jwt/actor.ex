@@ -8,7 +8,8 @@ defmodule AshJwt.Actor do
     * `tenant_id` — convention: pulled from `tenant_id` (or `tid`) claim.
     * `audience`  — the `aud` claim, single value or list.
     * `issuer`    — the `iss` claim.
-    * `expires_at` — DateTime parsed from `exp`.
+    * `expires_at` — DateTime parsed from `exp`; `nil` when `exp` is
+      absent or not a representable timestamp.
     * `claims`    — every claim from the verified payload (raw map).
     * `token`     — the original encoded JWT (kept for upstream services
       that need to forward it).
@@ -63,7 +64,13 @@ defmodule AshJwt.Actor do
     }
   end
 
-  defp parse_exp(nil), do: nil
-  defp parse_exp(unix) when is_integer(unix), do: DateTime.from_unix!(unix)
+  # `exp` is a NumericDate: usually an integer, occasionally a float.
+  defp parse_exp(unix) when is_number(unix) do
+    case DateTime.from_unix(trunc(unix)) do
+      {:ok, datetime} -> datetime
+      {:error, _} -> nil
+    end
+  end
+
   defp parse_exp(_), do: nil
 end

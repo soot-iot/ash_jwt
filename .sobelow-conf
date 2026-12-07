@@ -7,10 +7,10 @@
   format: "txt",
   out: "",
   threshold: "low",
-  # Traversal.FileModule flags AshJwt.Verifier.signer/2's File.read/1
-  # of the operator-supplied PEM path. The path is supplied by the
-  # operator at boot time (plug compile-time), not by the request, so
-  # the traversal threat model does not apply.
+  # Traversal.FileModule flags the File.read/1 of the key path in
+  # AshJwt.Signer and AshJwt.Verifier.signer/2. The path comes from the
+  # operator's plug options or application code, never from the
+  # request, so the traversal threat model does not apply.
   ignore: ["Traversal.FileModule"],
   ignore_files: [],
   details: nil,

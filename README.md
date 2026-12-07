@@ -8,7 +8,7 @@ cloud LB that strips the cert, developer's laptop).
 
 ```elixir
 plug AshJwt.Plug,
-  signer: AshJwt.Verifier.signer(:rs256, "/etc/secrets/jwt-pub.pem"),
+  signer: {:rs256, {:file, "/etc/secrets/jwt-pub.pem"}},
   validate: [
     iss: "https://issuer.example",
     aud: "soot-devices",
@@ -21,11 +21,38 @@ A successful request lands an `AshJwt.Actor` struct on
 does not depend on Ash and does not call `Ash.PlugHelpers.set_actor/2`;
 pass the assign on as the actor yourself.
 
-`signer/2` reads the PEM when it is called. Plug options given to the
-`plug` macro are evaluated at compile time by default, so for a key
-that only exists on the deployed machine build the signer at runtime
-(for example a function plug that calls `AshJwt.Plug` with options
-built at boot, or `init_mode: :runtime` on `Plug.Builder`).
+## Where the key comes from
+
+Options given to the `plug` macro are evaluated when the router is
+compiled, so `:signer` is a description of where the key lives, not
+the key. It is resolved on the first request that carries a token and
+then cached for the life of the node (`AshJwt.Signer`):
+
+| `:signer`                                   | key                                          |
+|---------------------------------------------|----------------------------------------------|
+| `{alg, {:file, path}}`                      | contents of the file, read on the node       |
+| `{alg, {:system, "VAR"}}`                   | value of the environment variable            |
+| `{alg, {Mod, :fun, args}}` / `{alg, &Mod.fun/0}` | binary returned by the function         |
+| `{alg, binary}`                             | the secret (`:hs*`) or PEM text itself       |
+| `{Mod, :fun, args}` / `&Mod.fun/0`          | function returns `{alg, source}` or a `Joken.Signer` |
+| a `Joken.Signer`                            | used as is                                   |
+
+`alg` is `:hs256`/`:hs384`/`:hs512` (the material is the shared
+secret, byte for byte) or `:rs*`/`:es*`/`:ps*` (the material is the
+PEM **public** key). Write functions as MFA tuples or remote captures;
+Plug cannot compile an anonymous `fn` into a router.
+
+If the key cannot be loaded (missing file, unset variable, empty
+secret, bad PEM) the request raises `ArgumentError`, nothing is cached
+and the next request tries again. To fail at boot instead, resolve the
+same spec in your application's `start/2`:
+
+```elixir
+AshJwt.Signer.resolve!({:rs256, {:file, "/etc/secrets/jwt-pub.pem"}})
+```
+
+A replaced key is picked up when the node restarts (or after
+`AshJwt.Signer.clear_cache/0`); there is no live rotation.
 
 The actor is a different struct from `ash_pki`'s mTLS actor. Code that
 only reads `actor.tenant_id` works with either; code that pattern
@@ -34,7 +61,9 @@ not accept an `AshJwt.Actor`.
 
 ## Verifier
 
-`AshJwt.Verifier.signer/2` builds a `Joken.Signer`:
+`AshJwt.Verifier.signer/2` builds a `Joken.Signer` immediately, from a
+key that is already at hand (tests, scripts, code that verifies tokens
+outside the plug):
 
 | algorithm                        | second arg                     |
 |----------------------------------|--------------------------------|

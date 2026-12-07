@@ -15,6 +15,8 @@ defmodule AshJwt do
       `AshJwt.Actor` struct to `conn.assigns`.
     * `AshJwt.Actor` — what policies see. Carries the verified `subject`,
       `tenant_id`, `claims`, and the raw decoded JWT.
+    * `AshJwt.Signer` — resolves the verification key at request time
+      from a file, an environment variable or a function, and caches it.
     * `AshJwt.Verifier` — pure verification functions wrapping `Joken`.
       Useful in tests and in code that needs to verify a token outside
       the plug pipeline.
@@ -22,7 +24,7 @@ defmodule AshJwt do
   ## Wiring
 
       plug AshJwt.Plug,
-        signer: AshJwt.Verifier.signer(:rs256, "key.pem"),
+        signer: {:rs256, {:file, "/etc/secrets/jwt-pub.pem"}},
         validate: [
           iss: "https://issuer.example",
           aud: "soot-devices",

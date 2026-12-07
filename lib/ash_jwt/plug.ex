@@ -5,7 +5,7 @@ defmodule AshJwt.Plug do
   ## Wiring
 
       plug AshJwt.Plug,
-        signer: AshJwt.Verifier.signer(:rs256, "/etc/secrets/jwt-pub.pem"),
+        signer: {:rs256, {:file, "/etc/secrets/jwt-pub.pem"}},
         validate: [
           iss: "https://issuer.example",
           aud: "soot-devices",
@@ -14,8 +14,13 @@ defmodule AshJwt.Plug do
 
   ## Options
 
-    * `:signer` — required. A `Joken.Signer` (build with
-      `AshJwt.Verifier.signer/2`).
+    * `:signer` — required. Where the verification key comes from:
+      `{alg, {:file, path}}`, `{alg, {:system, "VAR"}}`,
+      `{alg, {mod, fun, args}}`, `{mod, fun, args}`, a zero-arity
+      function, or a ready `Joken.Signer`. The key is loaded on the
+      first request that carries a token, not when the router is
+      compiled, and cached; see `AshJwt.Signer`. A key that cannot be
+      loaded raises `ArgumentError` on the request.
     * `:validate` — keyword list of claim → expected; see
       `AshJwt.Verifier.verify/3` for the matcher rules. Also carries
       `leeway:` (seconds, default 30) and `require_exp:` (default
@@ -45,12 +50,16 @@ defmodule AshJwt.Plug do
   @behaviour Plug
   import Plug.Conn
 
-  alias AshJwt.{Actor, Verifier}
+  alias AshJwt.{Actor, Signer, Verifier}
 
   @impl true
   def init(opts) do
-    if Keyword.get(opts, :signer) == nil do
-      raise ArgumentError, "AshJwt.Plug requires `:signer` (build with AshJwt.Verifier.signer/2)"
+    case Keyword.fetch(opts, :signer) do
+      {:ok, spec} when not is_nil(spec) ->
+        Signer.validate!(spec)
+
+      _ ->
+        raise ArgumentError, "AshJwt.Plug requires `:signer` (see AshJwt.Signer for the forms)"
     end
 
     case Keyword.get(opts, :on_failure) do
@@ -75,7 +84,8 @@ defmodule AshJwt.Plug do
   @impl true
   def call(conn, opts) do
     with {:ok, token} <- read_token(conn, opts[:scheme]),
-         {:ok, claims} <- Verifier.verify(token, opts[:signer], opts[:validate]) do
+         signer = Signer.resolve!(opts[:signer]),
+         {:ok, claims} <- Verifier.verify(token, signer, opts[:validate]) do
       actor = Actor.from_claims(claims, token)
       assign(conn, opts[:assign_as], actor)
     else

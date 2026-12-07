@@ -2,10 +2,11 @@ defmodule AshJwt.Verifier do
   @moduledoc """
   Pure JWT verification helpers, layered over Joken/JOSE.
 
-  `signer/2` builds a `Joken.Signer` from a configured key. Symmetric
-  algorithms (`:hs256`/`:hs384`/`:hs512`) take a binary secret;
-  asymmetric algorithms (`:rs256`/`:es256`/etc.) take a PEM file path
-  or PEM string for the **public** key.
+  `signer/2` builds a `Joken.Signer` from a key that is at hand right
+  now. Symmetric algorithms (`:hs256`/`:hs384`/`:hs512`) take a binary
+  secret; asymmetric algorithms (`:rs256`/`:es256`/`:ps256`/etc.) take
+  a PEM file path or PEM string for the **public** key. For a key that
+  is only available on the running node, see `AshJwt.Signer`.
 
   `verify/3` decodes a token, verifies the signature, and validates
   every claim in `validate`. JSON `null` claim values are returned as
@@ -28,48 +29,86 @@ defmodule AshJwt.Verifier do
   @symmetric ~w(hs256 hs384 hs512)a
   @asymmetric ~w(rs256 rs384 rs512 es256 es384 es512 ps256 ps384 ps512)a
 
+  @type algorithm ::
+          :hs256
+          | :hs384
+          | :hs512
+          | :rs256
+          | :rs384
+          | :rs512
+          | :es256
+          | :es384
+          | :es512
+          | :ps256
+          | :ps384
+          | :ps512
+
+  @doc false
+  @spec algorithm?(term()) :: boolean()
+  def algorithm?(alg), do: alg in @symmetric or alg in @asymmetric
+
   @doc """
-  Build a `Joken.Signer`.
+  Build a `Joken.Signer` now, from a key that is already at hand.
 
   For symmetric algorithms (`:hs256`/`:hs384`/`:hs512`) the second
   argument is the operator-supplied secret. For asymmetric algorithms
-  it is either a PEM string or a path to a PEM file.
+  it is either a PEM string or a path to a PEM file, which is read
+  immediately.
+
+  Do not call this inside the options of a `plug` macro for a key that
+  lives on the deployed machine: those options are evaluated at compile
+  time. Give `AshJwt.Plug` a runtime spec instead (see `AshJwt.Signer`).
+
+  Raises `ArgumentError` for an empty secret, an unreadable file or a
+  PEM that does not parse.
   """
-  @spec signer(atom(), String.t()) :: Joken.Signer.t()
-  def signer(alg, secret_or_pem) when alg in @symmetric and is_binary(secret_or_pem) do
-    Joken.Signer.create(alg_string(alg), secret_or_pem)
+  @spec signer(algorithm(), String.t()) :: Joken.Signer.t()
+  def signer(alg, secret) when alg in @symmetric and is_binary(secret) do
+    signer_from_key(alg, secret, "the given secret")
   end
 
-  def signer(alg, pem_or_path) when alg in @asymmetric and is_binary(pem_or_path) do
-    pem = load_pem(pem_or_path)
-
-    # Validate the PEM parses to a JWK before handing the bytes to Joken,
-    # so a bad PEM at boot raises ArgumentError that names the path
-    # rather than crashing inside Joken.Signer.
-    case JOSE.JWK.from_pem(pem) do
-      %JOSE.JWK{kty: kty} when kty != :undefined ->
-        Joken.Signer.create(alg_string(alg), %{"pem" => pem})
-
-      _ ->
-        raise ArgumentError,
-              "AshJwt.Verifier.signer/2: could not parse a PEM-encoded JWK from #{inspect(pem_or_path)}"
-    end
+  def signer(alg, "-----BEGIN" <> _ = pem) when alg in @asymmetric do
+    signer_from_key(alg, pem, "the given PEM")
   end
 
-  defp alg_string(alg) when is_atom(alg), do: alg |> Atom.to_string() |> String.upcase()
-
-  defp load_pem("-----BEGIN" <> _ = pem), do: pem
-
-  defp load_pem(path) do
+  def signer(alg, path) when alg in @asymmetric and is_binary(path) do
     case File.read(path) do
       {:ok, contents} ->
-        contents
+        signer_from_key(alg, contents, inspect(path))
 
       {:error, reason} ->
         raise ArgumentError,
               "AshJwt.Verifier.signer/2: could not read PEM file #{inspect(path)}: #{:file.format_error(reason)}"
     end
   end
+
+  @doc false
+  # `origin` describes where the material came from, for error messages;
+  # the material itself is never echoed.
+  @spec signer_from_key(algorithm(), binary(), String.t()) :: Joken.Signer.t()
+  def signer_from_key(alg, "", origin) when alg in @symmetric do
+    raise ArgumentError, "AshJwt: the #{alg_string(alg)} secret from #{origin} is empty"
+  end
+
+  def signer_from_key(alg, secret, _origin) when alg in @symmetric and is_binary(secret) do
+    Joken.Signer.create(alg_string(alg), secret)
+  end
+
+  def signer_from_key(alg, pem, origin) when alg in @asymmetric and is_binary(pem) do
+    # Validate the PEM parses to a JWK before handing the bytes to Joken,
+    # so a bad PEM raises an ArgumentError that names its origin rather
+    # than crashing inside Joken.Signer.
+    case JOSE.JWK.from_pem(pem) do
+      %JOSE.JWK{kty: kty} when kty != :undefined ->
+        Joken.Signer.create(alg_string(alg), %{"pem" => pem})
+
+      _ ->
+        raise ArgumentError,
+              "AshJwt: could not parse a PEM-encoded key for #{alg_string(alg)} from #{origin}"
+    end
+  end
+
+  defp alg_string(alg) when is_atom(alg), do: alg |> Atom.to_string() |> String.upcase()
 
   @doc """
   Verify `token` against `signer` and `validate`.

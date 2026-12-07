@@ -7,6 +7,15 @@ the project adheres to semantic versioning.
 ## [Unreleased]
 
 ### Added
+- Ash integration: `AshJwt.Plug` sets the verified `AshJwt.Actor` as
+  the Ash actor (`Ash.PlugHelpers.set_actor/2`). `:ash ~> 3.39` is a
+  dependency again.
+- `AshJwt.Plug` option `:tenant_claim`: the named claim becomes
+  `actor.tenant_id` and the Ash tenant (`Ash.PlugHelpers.set_tenant/2`);
+  a token without it is rejected with 403 `claim_mismatch`.
+  `AshJwt.Actor.from_claims/3` takes the same option.
+- README: "Using the actor downstream", listing what the `ash_pki`
+  based plugs read from their actor and what a JWT can supply.
 - `AshJwt.Signer`: runtime key resolution for `AshJwt.Plug`. `:signer`
   now accepts `{alg, {:file, path}}`, `{alg, {:system, var}}`,
   `{alg, {mod, fun, args}}`, `{alg, binary}`, `{mod, fun, args}` and
@@ -15,11 +24,16 @@ the project adheres to semantic versioning.
   `clear_cache/0` to force a reload.
 
 ### Changed
+- **Breaking:** the default `:assign_as` key is `:ash_jwt_actor`
+  (was `:actor`). Ash treats `conn.assigns.actor` as its deprecated
+  actor location and logs a warning on every lookup.
+- **Breaking:** `AshJwt.Plug` rejects at init a non-atom `:assign_as`
+  and a `:tenant_claim` that is not an atom or string.
 - **Breaking:** `AshJwt.Verifier.verify/3` (and so `AshJwt.Plug`)
   rejects a token without an `exp` claim with
   `{:claim_mismatch, :exp}` (403). Opt out with `require_exp: false`
   in the validate list.
-- **Breaking:** `AshJwt.Plug.init/1` validates the shape of `:signer`
+- **Breaking:** `AshJwt.Plug` validates at init the shape of `:signer`
   and raises on anything that is not a documented form.
 - **Breaking:** `AshJwt.Verifier.signer/2` raises `ArgumentError` on an
   empty HMAC secret.
@@ -34,8 +48,6 @@ the project adheres to semantic versioning.
   `mix.exs` requires `elixir ~> 1.18`.
 - Dependencies raised to `joken ~> 2.8`, `plug ~> 1.20`, `x509 ~> 0.9`,
   `ex_doc ~> 0.40`, `sobelow ~> 0.19`, `usage_rules ~> 1.3`.
-- Dropped the `:ash` dependency. Nothing in the library calls Ash; the
-  plug only assigns a struct that Ash policies can read.
 - `AshJwt.Verifier.verify/3`: a literal expectation now matches a
   list-valued claim when it is one of its members (multi-valued `aud`,
   RFC 7519 §4.1.3).

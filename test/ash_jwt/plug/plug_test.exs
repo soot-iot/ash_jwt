@@ -25,7 +25,7 @@ defmodule AshJwt.PlugTest do
 
     test "fills in defaults", %{signer: signer} do
       opts = JwtPlug.init(signer: signer)
-      assert opts[:assign_as] == :actor
+      assert opts[:assign_as] == :ash_jwt_actor
       assert opts[:on_failure] == :halt_with_401
       assert opts[:scheme] == "Bearer"
     end
@@ -51,7 +51,7 @@ defmodule AshJwt.PlugTest do
       conn = request(token, signer: signer)
 
       refute conn.halted
-      actor = conn.assigns[:actor]
+      actor = conn.assigns[:ash_jwt_actor]
       assert %Actor{} = actor
       assert actor.subject == "d1"
       assert actor.tenant_id == "acme"
@@ -66,16 +66,42 @@ defmodule AshJwt.PlugTest do
         |> JwtPlug.call(JwtPlug.init(signer: signer))
 
       refute conn.halted
-      assert %Actor{subject: "d1"} = conn.assigns[:actor]
+      assert %Actor{subject: "d1"} = conn.assigns[:ash_jwt_actor]
+    end
+
+    test "a custom :scheme replaces Bearer", %{signer: signer} do
+      token = Helpers.issue(%{"sub" => "d1"}, signer)
+      opts = JwtPlug.init(signer: signer, scheme: "Token")
+
+      conn =
+        conn(:get, "/protected")
+        |> put_req_header("authorization", "Token " <> token)
+        |> JwtPlug.call(opts)
+
+      assert %Actor{subject: "d1"} = conn.assigns[:ash_jwt_actor]
+
+      conn =
+        conn(:get, "/protected")
+        |> put_req_header("authorization", "Bearer " <> token)
+        |> JwtPlug.call(opts)
+
+      assert conn.status == 401
+      assert Jason.decode!(conn.resp_body)["error"] == "missing_token"
+    end
+
+    test "init/1 rejects a non-atom :assign_as", %{signer: signer} do
+      assert_raise ArgumentError, ~r/assign_as/, fn ->
+        JwtPlug.init(signer: signer, assign_as: "actor")
+      end
     end
 
     test "assign_as routes to a different conn key", %{signer: signer} do
       token = Helpers.issue(%{"sub" => "d1"}, signer)
-      conn = request(token, signer: signer, assign_as: :ash_pki_actor)
+      conn = request(token, signer: signer, assign_as: :device_identity)
 
       refute conn.halted
-      assert %Actor{} = conn.assigns[:ash_pki_actor]
-      assert conn.assigns[:actor] == nil
+      assert %Actor{} = conn.assigns[:device_identity]
+      assert conn.assigns[:ash_jwt_actor] == nil
     end
   end
 
@@ -148,7 +174,7 @@ defmodule AshJwt.PlugTest do
       assert conn.halted
       assert conn.status == 403
       assert Jason.decode!(conn.resp_body) == %{"error" => "claim_mismatch", "claim" => "exp"}
-      assert conn.assigns[:actor] == nil
+      assert conn.assigns[:ash_jwt_actor] == nil
     end
 
     test "token without exp is accepted when the operator opts out", %{signer: signer} do
@@ -156,7 +182,7 @@ defmodule AshJwt.PlugTest do
 
       conn = request(token, signer: signer, validate: [require_exp: false])
       refute conn.halted
-      assert %Actor{subject: "d1", expires_at: nil} = conn.assigns[:actor]
+      assert %Actor{subject: "d1", expires_at: nil} = conn.assigns[:ash_jwt_actor]
     end
 
     test "claim mismatch → 403 claim_mismatch with the offending claim", %{signer: signer} do
@@ -204,7 +230,7 @@ defmodule AshJwt.PlugTest do
 
       refute conn.halted
       assert conn.assigns[:ash_jwt_error] == :bad_signature
-      assert conn.assigns[:actor] == nil
+      assert conn.assigns[:ash_jwt_actor] == nil
     end
 
     test ":halt_with passes the conn + reason to a custom function", %{signer: signer} do

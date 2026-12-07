@@ -35,6 +35,15 @@ defmodule AshJwt.ActorTest do
     assert actor.tenant_id == "explicit"
   end
 
+  test "tenant_claim reads the tenant from that claim only" do
+    claims = %{"sub" => "d1", "org" => "acme", "tenant_id" => "other"}
+
+    assert Actor.from_claims(claims, "tok", tenant_claim: :org).tenant_id == "acme"
+    assert Actor.from_claims(claims, "tok", tenant_claim: "org").tenant_id == "acme"
+    assert Actor.from_claims(claims, "tok", tenant_claim: :missing).tenant_id == nil
+    assert Actor.from_claims(claims, "tok", tenant_claim: nil).tenant_id == "other"
+  end
+
   test "non-integer exp leaves expires_at nil" do
     actor = Actor.from_claims(%{"sub" => "d1", "exp" => "not-a-unix"}, "tok")
     assert is_nil(actor.expires_at)

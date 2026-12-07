@@ -10,11 +10,12 @@ defmodule AshJwt do
   ## Surface
 
     * `AshJwt.Plug` — the plug. Verifies the token's signature against a
-      configured key, validates the standard `exp`/`nbf`/`iss`/`aud`
-      claims (plus operator-specified custom claims), and assigns an
-      `AshJwt.Actor` struct to `conn.assigns`.
+      configured key, validates `exp`/`nbf` and the operator-specified
+      claims, then sets an `AshJwt.Actor` as the Ash actor
+      (`Ash.PlugHelpers.set_actor/2`) and, with `:tenant_claim`, the
+      Ash tenant.
     * `AshJwt.Actor` — what policies see. Carries the verified `subject`,
-      `tenant_id`, `claims`, and the raw decoded JWT.
+      `tenant_id`, `claims`, and the encoded token.
     * `AshJwt.Signer` — resolves the verification key at request time
       from a file, an environment variable or a function, and caches it.
     * `AshJwt.Verifier` — pure verification functions wrapping `Joken`.
@@ -27,17 +28,16 @@ defmodule AshJwt do
         signer: {:rs256, {:file, "/etc/secrets/jwt-pub.pem"}},
         validate: [
           iss: "https://issuer.example",
-          aud: "soot-devices",
-          tenant_id: &is_binary/1
-        ]
+          aud: "soot-devices"
+        ],
+        tenant_claim: :tenant_id
 
-  ## Compatibility with the mTLS plug
+  ## Relation to the mTLS plug
 
-  Set `assign_as: :ash_pki_actor` in plug opts to write into the same
-  conn assign that an mTLS plug like `ash_pki`'s would use. Downstream
-  plugs and Ash policies continue to work unchanged. The actor struct
-  shape is different from the mTLS actor; policies that pattern match
-  on a specific struct must be updated, but policies that read
-  `actor.tenant_id` work either way.
+  `AshJwt.Actor` is not a drop-in for `AshPki.Plug.MTLS.Actor`. Ash
+  policies written against `actor(:tenant_id)` or `actor(:subject)`
+  work with it; plugs that pattern match the mTLS struct or need a
+  certificate id do not. The README section "Using the actor
+  downstream" lists what such a plug needs and what a JWT can supply.
   """
 end

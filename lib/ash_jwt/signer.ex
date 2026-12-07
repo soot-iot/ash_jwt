@@ -66,7 +66,7 @@ defmodule AshJwt.Signer do
   @doc """
   Check the shape of a signer spec without touching the key.
 
-  Returns the spec, or raises `ArgumentError`. `AshJwt.Plug.init/1`
+  Returns the spec, or raises `ArgumentError`. `AshJwt.Plug`
   calls this, so a malformed spec fails when the router is compiled.
   """
   @spec validate!(term()) :: spec()

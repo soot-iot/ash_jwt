@@ -73,6 +73,7 @@ defmodule AshJwt.MixProject do
 
   defp deps do
     [
+      {:ash, "~> 3.39"},
       {:joken, "~> 2.8"},
       {:jose, "~> 1.11"},
       {:plug, "~> 1.20"},
@@ -80,6 +81,8 @@ defmodule AshJwt.MixProject do
 
       # Test
       {:x509, "~> 0.9", only: :test},
+      # Ash policies need a SAT solver; the host app brings its own.
+      {:simple_sat, "~> 0.1", only: [:dev, :test]},
 
       # Dev / test
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},

@@ -39,7 +39,7 @@ defmodule AshJwt.SignerTest do
 
     plug(:ok)
 
-    def ok(conn, _), do: send_resp(conn, 200, conn.assigns.actor.subject)
+    def ok(conn, _), do: send_resp(conn, 200, conn.assigns.ash_jwt_actor.subject)
   end
 
   defmodule EnvPipeline do
@@ -49,7 +49,7 @@ defmodule AshJwt.SignerTest do
     plug(AshJwt.Plug, signer: {:hs256, {:system, "ASH_JWT_SIGNER_TEST_KEY"}})
     plug(:ok)
 
-    def ok(conn, _), do: send_resp(conn, 200, conn.assigns.actor.subject)
+    def ok(conn, _), do: send_resp(conn, 200, conn.assigns.ash_jwt_actor.subject)
   end
 
   defmodule MfaPipeline do
@@ -327,7 +327,7 @@ defmodule AshJwt.SignerTest do
       conn = get(FilePipeline, token)
       assert conn.status == 200
       assert conn.resp_body == "device-file"
-      assert %Actor{subject: "device-file"} = conn.assigns.actor
+      assert %Actor{subject: "device-file"} = conn.assigns.ash_jwt_actor
 
       # Cached: the file is no longer needed.
       File.rm!(@pipeline_pem)

@@ -17,9 +17,20 @@ plug AshJwt.Plug,
 ```
 
 A successful request lands an `AshJwt.Actor` struct on
-`conn.assigns.actor`. Set `assign_as: :ash_pki_actor` to drop into a
-pipeline that already assumes the `ash_pki` mTLS plug's assign — Ash
-policies that read `actor.tenant_id` work either way.
+`conn.assigns.actor` (change the key with `assign_as:`). The library
+does not depend on Ash and does not call `Ash.PlugHelpers.set_actor/2`;
+pass the assign on as the actor yourself.
+
+`signer/2` reads the PEM when it is called. Plug options given to the
+`plug` macro are evaluated at compile time by default, so for a key
+that only exists on the deployed machine build the signer at runtime
+(for example a function plug that calls `AshJwt.Plug` with options
+built at boot, or `init_mode: :runtime` on `Plug.Builder`).
+
+The actor is a different struct from `ash_pki`'s mTLS actor. Code that
+only reads `actor.tenant_id` works with either; code that pattern
+matches on the mTLS struct (such as `SootTelemetry.Plug.Ingest`) does
+not accept an `AshJwt.Actor`.
 
 ## Verifier
 
@@ -36,9 +47,20 @@ policies that read `actor.tenant_id` work either way.
 `{:error, reason}`. Useful in tests and in code that needs to verify a
 token outside the plug pipeline.
 
-`validate` is a keyword list of `claim => expected` where `expected` is
-a literal, a list (claim must be one of), or a unary predicate
-(`&is_binary/1`).
+`validate` is a keyword list (or map) of `claim => expected` where
+`expected` is:
+
+- a literal: equality, or membership when the claim itself is a list
+  (multi-valued `aud`);
+- a list: the claim, or any member of a list-valued claim, must be in it;
+- `nil`: the claim must be absent;
+- a unary predicate (`&is_binary/1`), called with `nil` when the claim
+  is absent.
+
+`leeway:` in the same list sets the clock-skew tolerance for `exp` /
+`nbf` in seconds (default 30). `exp` and `nbf` are checked when
+present; a token without `exp` is accepted, so add
+`exp: &is_number/1` if the issuer must set one.
 
 ## Failure modes
 
@@ -48,7 +70,7 @@ a literal, a list (claim must be one of), or a unary predicate
 | 401    | `bad_signature`    | signature doesn't verify, or token is malformed   |
 | 401    | `expired`          | `exp` is in the past                              |
 | 401    | `not_yet_valid`    | `nbf` is in the future                            |
-| 403    | `claim_mismatch`   | a claim in `validate` didn't match (claim in body)|
+| 403    | `claim_mismatch`   | a claim in `validate` didn't match, or `exp` / `nbf` is not a number (claim name in body) |
 
 `:on_failure` controls what happens:
 
@@ -65,19 +87,13 @@ a literal, a list (claim must be one of), or a unary predicate
 - Not a JWKS fetcher. The signer is configured statically; a JWKS-aware
   signer is a follow-up.
 
-## Tests
+## Development
 
 ```sh
 mix test
 ```
 
-Covers `Verifier.verify/3` (happy path with literal / list / predicate
-/ map `validate` matchers; failures: bad signature, expired,
-not-yet-valid, claim mismatch in three flavours, malformed input),
-`Verifier.signer/2` for both HS and RS algorithms (PEM string and
-PEM file path), `Actor.from_claims/2` (standard fields, `tid`
-fallback and precedence for `tenant_id`, non-integer / missing `exp`
-land as `nil`), and the plug across init validation, every
-documented response code, the `:assign_only` and `{:halt_with, fun}`
-failure modes, the `{:joken_error, _}` and unknown-reason fallbacks,
-and the `assign_as` re-routing for mTLS-actor compatibility.
+CI (`.github/workflows/elixir.yml`) runs `deps.unlock --check-unused`,
+`deps.audit`, `format --check-formatted`, `compile --warnings-as-errors`,
+`credo --strict`, `sobelow`, `test` and `dialyzer` on Elixir 1.20.5 /
+OTP 29.1.3.

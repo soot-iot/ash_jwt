@@ -6,35 +6,40 @@ the project adheres to semantic versioning.
 
 ## [Unreleased]
 
-### Added
-- Direct test coverage for `Verifier.signer/2` asymmetric (RS256) path
-  including PEM-string and PEM-file-path round-trips.
-- Coverage for `Verifier.matches?/2` with `nil` expected values and
-  list-valued claim values.
-- `Plug.response_for/1` is `@doc false` and exercised by tests for the
-  `{:joken_error, _}` and unknown-reason fallbacks.
-- `Plug.init/1` validates `:on_failure` shape and rejects an invalid
-  handler arity at boot.
-- `:assign_only` plug coverage for present-but-invalid tokens.
-- `:not_yet_valid` plug-level response shape.
-- `Actor.from_claims/2` coverage for missing `exp` and the
-  `tenant_id`-wins-over-`tid` precedence.
-
 ### Changed
-- `Verifier.matches?/2`: `nil` expected now requires the claim to be
-  absent / nil instead of silently disabling the check.
-- `Verifier.matches?/2`: list-valued claims (per RFC 7519) now match
-  if any audience appears in the expected list.
-- `Verifier.signer/2`: asymmetric path raises `ArgumentError` naming
-  the path on a bad PEM instead of crashing inside Joken.
-- `Verifier.signer/2`: PEM detection by `"-----BEGIN"` prefix instead
-  of `File.regular?/1` (avoids the `\0` `ArgumentError` and ambiguous
-  filesystem-state heuristic).
-- `Verifier.signer/2`: asymmetric path hands a `%{"pem" => pem}`
-  key_config to Joken — passing a `JOSE.JWK` struct directly never
+- Toolchain: Elixir 1.20.5 / OTP 29.1.3 (`.tool-versions` and CI);
+  `mix.exs` requires `elixir ~> 1.18`.
+- Dependencies raised to `joken ~> 2.8`, `plug ~> 1.20`, `x509 ~> 0.9`,
+  `ex_doc ~> 0.40`, `sobelow ~> 0.19`, `usage_rules ~> 1.3`.
+- Dropped the `:ash` dependency. Nothing in the library calls Ash; the
+  plug only assigns a struct that Ash policies can read.
+- `AshJwt.Verifier.verify/3`: a literal expectation now matches a
+  list-valued claim when it is one of its members (multi-valued `aud`,
+  RFC 7519 §4.1.3).
+- `AshJwt.Verifier.verify/3`: float `exp` / `nbf` are checked (they were
+  silently skipped, so such a token never expired); a present but
+  non-numeric `exp` / `nbf` is rejected with `{:claim_mismatch, _}`.
+- `AshJwt.Actor.from_claims/2`: float `exp` is truncated to seconds and
+  an out-of-range `exp` yields `expires_at: nil` instead of raising.
+- `AshJwt.Plug`: the auth scheme is matched case-insensitively.
+- `AshJwt.Verifier.verify/3`: `nil` expected now requires the claim to
+  be absent instead of silently disabling the check.
+- `AshJwt.Verifier.verify/3`: list-valued claims match a list
+  expectation if any member appears in it.
+- `AshJwt.Verifier.signer/2`: asymmetric path raises `ArgumentError`
+  naming the path on a bad PEM instead of crashing inside Joken.
+- `AshJwt.Verifier.signer/2`: PEM detection by `"-----BEGIN"` prefix
+  instead of `File.regular?/1`.
+- `AshJwt.Verifier.signer/2`: asymmetric path hands a `%{"pem" => pem}`
+  key config to Joken; passing a `JOSE.JWK` struct directly never
   worked.
-- Dead `:invalid_token` reason removed; malformed JWTs collapse to
-  `:bad_signature` as the wire layer already does.
+- `AshJwt.Plug` validates the `:on_failure` option and rejects a
+  handler of the wrong arity at boot.
+
+### Removed
+- Dead `:invalid_token` reason; malformed JWTs are reported as
+  `:bad_signature`, which is what Joken returns for them.
+- `QUALITY-REVIEW.md` (all findings resolved).
 
 ## [0.1.0] - 2026-04-26
 

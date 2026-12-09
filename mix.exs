@@ -73,7 +73,7 @@ defmodule AshJwt.MixProject do
 
   defp deps do
     [
-      {:ash, "~> 3.39"},
+      {:ash, "~> 3.40"},
       {:joken, "~> 2.8"},
       {:jose, "~> 1.11"},
       {:plug, "~> 1.20"},

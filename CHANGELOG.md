@@ -6,9 +6,13 @@ the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Dependencies
+- `ash ~> 3.40` (3.40.1 fixes CVE-2026-118894 and CVE-2026-141127, which
+  affect 3.39).
+
 ### Added
 - Ash integration: `AshJwt.Plug` sets the verified `AshJwt.Actor` as
-  the Ash actor (`Ash.PlugHelpers.set_actor/2`). `:ash ~> 3.39` is a
+  the Ash actor (`Ash.PlugHelpers.set_actor/2`). `:ash` is a
   dependency again.
 - `AshJwt.Plug` option `:tenant_claim`: the named claim becomes
   `actor.tenant_id` and the Ash tenant (`Ash.PlugHelpers.set_tenant/2`);
